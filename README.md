@@ -7,7 +7,7 @@ other tools such as PRAECERNO.
 | Source | What it gives | How it is read |
 |---|---|---|
 | [1718 Designated Vessels List](https://main.un.org/securitycouncil/en/sanctions/1718/materials/1718-Designated-Vessels-List) (DPRK, PDF only) | 59 vessels as of the list of 4 June 2020 | parsed from the PDF |
-| [UN Consolidated List XML](https://scsanctions.un.org/resources/xml/en/consolidated.xml) | vessels listed as entities (Libya, resolution 2146) and the IMO company numbers of listed shipping companies | read daily |
+| [UN Consolidated List XML](https://scsanctions.un.org/resources/xml/en/consolidated.xml) | vessels listed as entities (Libya, resolution 2146) and the IMO company numbers of listed shipping companies | read weekly |
 
 The Consolidated List, which most screening tools load, does **not** contain
 the 1718 vessels; that is the gap this feed fills.
@@ -36,7 +36,8 @@ Multiple values are separated by `;`.
 
 The UN site that hosts the 1718 PDF answers every automated request with a
 bot challenge, GitHub's servers included, so the PDF cannot be fetched
-automatically. The daily job (`.github/workflows/build.yml`) therefore:
+automatically. A weekly job (`.github/workflows/build.yml`, every Sunday at
+01:17 UTC = 09:17 Hong Kong) therefore:
 
 1. re-reads the Consolidated List XML: Libya vessel listings and expiries update by themselves;
 2. still tries the PDF, in case the UN lifts the block;
@@ -45,7 +46,15 @@ automatically. The daily job (`.github/workflows/build.yml`) therefore:
    (`pending_note` in `status.txt`; the Excel tool shows it in red) and an
    issue is opened in this repository, which emails the owner.
 
-**When an issue says a 1718 vessel change was announced:**
+press.un.org also puts a bot challenge in front of its older list pages and
+most single releases, which the job does not try to get around. It reads the
+first list page (about a month of Security Council releases, so a weekly run
+sees every release). A new 1718 Committee release whose text it cannot read
+is flagged as pending too, to be checked by a person. If the list page no
+longer reaches back to the last release checked, or cannot be read at all,
+the issue says so.
+
+**When an issue says a 1718 vessel change was announced (or a 1718 release needs checking):**
 
 1. Open the [1718 Designated Vessels List page](https://main.un.org/securitycouncil/en/sanctions/1718/materials/1718-Designated-Vessels-List) in a browser and download the PDF.
 2. In this repository open `sources/1718/incoming/`, choose *Add file > Upload files*, drop the PDF in and commit.
@@ -74,7 +83,7 @@ CRC-32 that the VBA code recomputes).
 
 ```
 pip install -r requirements.txt
-python -m unvessels.build                 # what the daily job runs
+python -m unvessels.build                 # what the weekly job runs
 python -m unvessels.build --pdf FILE.pdf  # a new 1718 PDF
 python -m unvessels.build --offline       # re-parse the stored sources only
 ```

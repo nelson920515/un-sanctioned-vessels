@@ -1,12 +1,12 @@
 name: Build vessel feed
 
-# Daily: re-read the UN Consolidated List (Libya vessels, owner links), try the
+# Weekly (Sunday): re-read the UN Consolidated List (Libya vessels, owner links), try the
 # 1718 PDF (the UN site normally refuses automatic downloads), and watch UN
 # press releases for 1718 vessel announcements. On upload of a new PDF to
 # sources/1718/incoming/: parse, check and publish it.
 on:
   schedule:
-    - cron: "17 1 * * *"   # 01:17 UTC = 09:17 Hong Kong
+    - cron: "17 1 * * 0"   # Sundays 01:17 UTC = 09:17 Hong Kong
   workflow_dispatch:
     inputs:
       clear_pending:
@@ -58,7 +58,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A feed sources state
           if git diff --cached --quiet; then echo "Nothing to publish"; exit 0; fi
-          msg="Daily check, no change to the vessel list"
+          msg="Weekly check, no change to the vessel list"
           if ! git diff --cached --quiet -- feed/vessels.tsv; then msg="Vessel list updated"; fi
           git commit -m "$msg ($(date -u +%Y-%m-%d))"
           git pull --rebase origin main

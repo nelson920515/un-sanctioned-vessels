@@ -89,13 +89,47 @@ def test_press_flags_only_new_vessel_releases():
                '<a href="/en/2026/sc16598.doc.htm">Security Council 1533 Committee Amends Entry</a>'
                '<a href="/en/2026/sc16519.doc.htm">Committee concerning Libya Adds Vessel</a>')
     pages = {
-        press.LIST_URL: listing, press.LIST_URL + "?page=1": "", press.LIST_URL + "?page=2": "",
+        press.LIST_URL: listing,
         "https://press.un.org/en/2026/sc16600.doc.htm": "The Committee designated the vessel SEA STAR (IMO number: 9123457) for a port entry ban.",
         "https://press.un.org/en/2026/sc16599.doc.htm": "The Committee amended the entry of an individual.",
     }
-    newest, flagged = press.check(16519, fetch=lambda u: pages[u])
+    newest, flagged, gap = press.check(16519, fetch=lambda u: pages[u])
     assert newest == 16600
     assert [f["number"] for f in flagged] == [16600]
-    assert flagged[0]["imos"] == ["9123457"]
+    assert flagged[0]["imos"] == ["9123457"] and not flagged[0]["unread"]
+    assert gap == ""
     # first run: baseline only
-    assert press.check(0, fetch=lambda u: pages[u]) == (16600, [])
+    assert press.check(0, fetch=lambda u: pages[u]) == (16600, [], "")
+
+
+CHALLENGE = "<html><head><title>Client Challenge</title></head><body>JavaScript is disabled</body></html>"
+
+
+def test_press_flags_unreadable_1718_release():
+    listing = ('<a href="/en/2026/sc16600.doc.htm">Security Council 1718 Sanctions Committee Updates One Entry</a>'
+               '<a href="/en/2026/sc16598.doc.htm">Security Council 1533 Committee Amends Entry</a>'
+               '<a href="/en/2026/sc16519.doc.htm">Committee concerning Libya Adds Vessel</a>')
+    pages = {press.LIST_URL: listing, "https://press.un.org/en/2026/sc16600.doc.htm": CHALLENGE}
+    _, flagged, _ = press.check(16519, fetch=lambda u: pages[u])
+    assert [(f["number"], f["unread"]) for f in flagged] == [(16600, True)]
+
+    def boom(u):
+        if u == press.LIST_URL:
+            return listing
+        raise OSError("timed out")
+    _, flagged, _ = press.check(16519, fetch=boom)
+    assert [(f["number"], f["unread"]) for f in flagged] == [(16600, True)]
+
+
+def test_press_reports_gap_and_challenged_list():
+    listing = '<a href="/en/2026/sc16700.doc.htm">Security Council 1533 Committee Amends Entry</a>' \
+              '<a href="/en/2026/sc16690.doc.htm">Security Council 2140 Committee Discusses Report</a>'
+    _, flagged, gap = press.check(16519, fetch=lambda u: listing)
+    assert flagged == [] and "SC/16520 and SC/16689" in gap
+    # the last release checked is still on the page: no gap
+    assert press.check(16689, fetch=lambda u: listing)[2] == ""
+    try:
+        press.check(16519, fetch=lambda u: CHALLENGE)
+        assert False, "a challenged list page must fail the check"
+    except RuntimeError:
+        pass

@@ -1,6 +1,6 @@
 """Builds feed/ from the 1718 PDF and the UN Consolidated List.
 
-    python -m unvessels.build                 daily run (GitHub Actions)
+    python -m unvessels.build                 weekly run (GitHub Actions)
     python -m unvessels.build --pdf FILE      a newly uploaded 1718 PDF
     python -m unvessels.build --offline       no network: re-parse the stored sources
 
@@ -80,6 +80,18 @@ def diff(old: list[Vessel], new: list[Vessel]) -> dict:
 
 
 # ---------------------------------------------------------------- main
+def pending_note(first: dict | None) -> str:
+    """The line the Excel tool shows (in red) while a flagged release waits."""
+    if not first:
+        return ""
+    found = dt.date.fromisoformat(first["found"]).strftime("%d-%b-%Y")
+    if first.get("unread"):
+        return (f"UN 1718 Committee press release SC/{first['number']} (found {found}) "
+                "may change the vessel list: check pending")
+    return (f"UN announced a 1718 vessel change (press release SC/{first['number']}, found "
+            f"{found}): vessel list update pending")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdf", type=Path, help="a 1718 Designated Vessels List PDF uploaded by a person")
@@ -186,22 +198,38 @@ def main(argv: list[str] | None = None) -> int:
         state["flagged"] = []
     if not args.offline:
         try:
-            newest, flagged = press.check(int(state.get("last_seen", 0)))
+            newest, flagged, gap = press.check(int(state.get("last_seen", 0)))
             state["last_seen"] = max(newest, int(state.get("last_seen", 0)))
             for f in flagged:
                 if all(f["number"] != g["number"] for g in state["flagged"]):
                     state["flagged"].append({**f, "found": now.date().isoformat()})
-                    issue += [f"## UN announced a 1718 vessel change: SC/{f['number']}", "",
-                              f"[{f['title']}]({f['url']})", "",
-                              f"IMO numbers mentioned: {', '.join(f['imos']) or 'none'}", "",
-                              "The 1718 Designated Vessels List PDF has to be refreshed by hand (the UN site blocks automatic downloads):",
-                              f"1. Open {URL_1718_PAGE} in a browser and download the PDF.",
-                              "2. Upload it to `sources/1718/incoming/` in this repository (Add file > Upload files).",
-                              "The build then parses, checks and publishes it, and the Excel tool loads it on its next refresh.",
-                              "If this release does not change the vessel list, run the workflow with *clear pending*.", ""]
-            summary.append(f"- Press releases checked up to SC/{state['last_seen']}; {len(flagged)} new 1718 vessel announcement(s)")
+                    if f.get("unread"):
+                        head = [f"## UN 1718 Committee press release to check: SC/{f['number']}", "",
+                                f"[{f['title']}]({f['url']})", "",
+                                "The UN site would not let the build read this release (bot challenge), so it may announce a vessel change.",
+                                "Open it in a browser. If it designates, amends or removes a vessel:"]
+                    else:
+                        head = [f"## UN announced a 1718 vessel change: SC/{f['number']}", "",
+                                f"[{f['title']}]({f['url']})", "",
+                                f"IMO numbers mentioned: {', '.join(f['imos']) or 'none'}", "",
+                                "The 1718 Designated Vessels List PDF has to be refreshed by hand (the UN site blocks automatic downloads):"]
+                    issue += head + [
+                        f"1. Open {URL_1718_PAGE} in a browser and download the PDF.",
+                        "2. Upload it to `sources/1718/incoming/` in this repository (Add file > Upload files).",
+                        "The build then parses, checks and publishes it, and the Excel tool loads it on its next refresh.",
+                        "If this release does not change the vessel list, run the workflow with *clear pending*.", ""]
+            if gap:
+                issue += ["## Press releases that could not be checked", "", gap,
+                          f"Look through the Security Council press releases in a browser ({press.LIST_URL}) "
+                          "for 1718 Committee vessel announcements in that period; if there are any, upload the current PDF as above.", ""]
+                summary.append(f"- {gap}")
+            summary.append(f"- Press releases checked up to SC/{state['last_seen']}; {len(flagged)} new 1718 release(s) flagged")
         except Exception as e:
             summary.append(f"- Press releases could not be checked: {e}")
+            issue += ["## UN press releases could not be checked", "",
+                      f"The weekly check of {press.LIST_URL} failed: {e}", "",
+                      f"Until it works again, look through the Security Council press releases in a browser ({press.LIST_URL}) "
+                      "for 1718 Committee vessel announcements. The vessel list itself was not changed.", ""]
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8", newline="\n")
 
@@ -218,8 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         "consolidated_date": cons_date,
         "checked_at": now.isoformat().replace("+00:00", "Z"),
         "pending": "1" if pending else "0",
-        "pending_note": (f"UN announced a 1718 vessel change (press release SC/{first['number']}, found "
-                         f"{dt.date.fromisoformat(first['found']).strftime('%d-%b-%Y')}): vessel list update pending") if first else "",
+        "pending_note": pending_note(first),
         "pending_url": first["url"] if first else "",
     }
     meta = {"generated": status["checked_at"], "version": version, "list_date_1718": pdf_meta["list_date"],

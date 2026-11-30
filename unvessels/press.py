@@ -29,15 +29,25 @@ def _text(fragment: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
 
 
-def list_releases(pages: int = 3, fetch=_get) -> list[dict]:
-    """Newest first: [{'number': 16519, 'url': ..., 'title': ...}]"""
+def is_challenge(doc: str) -> bool:
+    """press.un.org answers some automated requests with a JavaScript bot
+    challenge instead of the page (all list pages after the first, and most
+    single releases). It is not worked around: such a page counts as unread."""
+    return "<title>Client Challenge</title>" in doc or "_fs-ch-" in doc
+
+
+def list_releases(fetch=_get) -> list[dict]:
+    """The releases on the first list page (about a month of Security Council
+    press releases), newest first: [{'number': 16519, 'url': ..., 'title': ...}].
+    Later list pages are behind the bot challenge, so they are not read."""
+    doc = fetch(LIST_URL)
+    if is_challenge(doc):
+        raise RuntimeError("press.un.org answered the press-release list with a bot challenge")
     seen: dict[int, dict] = {}
-    for page in range(pages):
-        doc = fetch(LIST_URL + (f"?page={page}" if page else ""))
-        for path, _year, num, title in LINK_RE.findall(doc):
-            n = int(num)
-            if n not in seen:
-                seen[n] = {"number": n, "url": BASE + path, "title": _text(title)}
+    for path, _year, num, title in LINK_RE.findall(doc):
+        n = int(num)
+        if n not in seen:
+            seen[n] = {"number": n, "url": BASE + path, "title": _text(title)}
     if not seen:
         raise RuntimeError("no Security Council press releases found on press.un.org (page layout changed?)")
     return sorted(seen.values(), key=lambda r: r["number"], reverse=True)
@@ -53,21 +63,39 @@ def vessel_related(body: str) -> bool:
     return "vessel" in b and ("imo" in b or "designated vessels list" in b or "port entry" in b or "deflag" in b or "de-flag" in b)
 
 
-def check(last_seen: int, fetch=_get) -> tuple[int, list[dict]]:
-    """Returns (newest number seen, vessel-related 1718 releases newer than
-    last_seen). With last_seen 0 (first run) nothing is flagged: the current
-    PDF is taken as up to date."""
+def check(last_seen: int, fetch=_get) -> tuple[int, list[dict], str]:
+    """Returns (newest number seen, 1718 releases newer than last_seen that
+    need a person, gap note).
+
+    A 1718 release is flagged when its text mentions a vessel change, and also
+    when its text cannot be read (bot challenge, error): then it is flagged
+    with unread=True, because a missed vessel designation is worse than a
+    person checking one release. The gap note is set when the list page no
+    longer reaches back to last_seen, so releases in between were not seen.
+    With last_seen 0 (first run) nothing is flagged: the current PDF is taken
+    as up to date."""
     releases = list_releases(fetch=fetch)
     newest = max(r["number"] for r in releases)
     if last_seen <= 0:
-        return newest, []
+        return newest, [], ""
+    oldest = min(r["number"] for r in releases)
+    gap = ""
+    if oldest > last_seen + 1 and newest > last_seen:
+        gap = (f"The UN press-release page now starts at SC/{oldest}, so releases between SC/{last_seen + 1} "
+               f"and SC/{oldest - 1} could not be checked automatically.")
     flagged = []
     for r in releases:
         if r["number"] <= last_seen or not is_1718(r["title"]):
             continue
-        body = _text(fetch(r["url"]))
-        if vessel_related(body):
+        try:
+            doc = fetch(r["url"])
+            unread = is_challenge(doc)
+        except Exception:
+            doc, unread = "", True
+        body = "" if unread else _text(doc)
+        if unread or vessel_related(body):
             r = dict(r)
+            r["unread"] = unread
             r["imos"] = sorted(set(re.findall(r"IMO[^0-9]{0,20}(\d{7})", body)))
             flagged.append(r)
-    return newest, flagged
+    return newest, flagged, gap
