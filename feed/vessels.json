@@ -1,9 +1,9 @@
 {
  "meta": {
-  "generated": "2026-11-30T08:07:10Z",
+  "generated": "2026-12-06T08:55:58Z",
   "version": "2020-06-04-2bd300f7dc66",
   "list_date_1718": "2020-06-04",
-  "consolidated_date": "2026-11-29T00:00:02.406Z",
+  "consolidated_date": "2026-12-06T00:00:05.906Z",
   "sources": {
    "1718": "https://main.un.org/securitycouncil/sites/default/files/1718_designated_vessels_list_final.pdf",
    "consolidated": "https://scsanctions.un.org/resources/xml/en/consolidated.xml"
